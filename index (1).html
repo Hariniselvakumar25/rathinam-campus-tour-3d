@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rathinam Campus Tour 3D</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+body{margin:0;font:14px/1.4 system-ui,sans-serif;color:#12303a}
+#map{position:fixed;inset:0}
+.box{position:fixed;background:#fff;border-radius:14px;padding:12px;box-shadow:0 8px 24px #0005;z-index:2}
+#side{top:10px;left:10px;width:240px;max-height:55%;overflow:auto}
+#info{left:10px;bottom:36px;max-width:300px}
+h3{margin:0 0 8px}
+input,button{font:inherit;padding:8px;border-radius:9px;border:1px solid #cfdadd;background:#fff}
+input{width:100%;box-sizing:border-box}
+button{cursor:pointer}
+#list button{display:block;width:100%;text-align:left;margin-top:4px}
+.go{background:#ffc400;border-color:#ffc400;font-weight:700}
+@media(max-width:600px){#side{right:10px;width:auto;max-height:32%}}
+</style></head><body>
+<div id="map"></div>
+<div class="box" id="side"><h3>Rathinam Campus Tour</h3>
+<input id="q" placeholder="Search places" aria-label="Search places">
+<p><button class="go" id="tour">Start tour</button> <button id="home">Overview</button></p>
+<div id="list"></div></div>
+<div class="box" id="info">Tap a place. Tap anywhere else on the map to get its coordinates.</div>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+// [name, longitude, latitude, description]. Check each pin and add your own places here.
+const P=[
+['Rathinam Technical Campus',76.976942,10.933153,'Engineering college.'],
+['College of Pharmacy',76.977066,10.932313,'Pharmacy college.'],
+['Rathinam Tech Park',76.977720,10.931300,'Technology park and offices.'],
+['Rathinam Grand Hall',76.977265,10.930358,'Large venue for events.'],
+['Rathinam Tech Zone',76.978197,10.930296,'Corporate offices.'],
+['Institute of Management',76.978599,10.934626,'Management institute.']];
+const $=id=>document.getElementById(id),home={center:[76.9776,10.9322],zoom:16.4,pitch:60,bearing:-20};
+const map=new maplibregl.Map({container:'map',...home,maxPitch:75,style:{version:8,
+ sources:{sat:{type:'raster',tileSize:256,maxzoom:18,tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],attribution:'Imagery © Esri, Maxar, Earthstar Geographics'},
+ osm:{type:'vector',url:'https://tiles.openfreemap.org/planet'}},
+ layers:[{id:'sat',type:'raster',source:'sat'},
+ {id:'b3d',type:'fill-extrusion',source:'osm','source-layer':'building',paint:{'fill-extrusion-color':'#e9e1d0','fill-extrusion-height':['coalesce',['get','render_height'],8],'fill-extrusion-opacity':.85}}]}});
+map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-right');
+map.on('error',()=>$('info').textContent='Some map data did not load. Check your internet connection and reload.');
+let step=-1,line=false;
+function show(i,touring){
+ const [n,x,y,d]=P[i];step=touring?i:-1;
+ map.flyTo({center:[x,y],zoom:18,pitch:65,bearing:i*50,duration:2500});
+ $('info').innerHTML=`<h3>${n}</h3>${touring?`<p>Stop ${i+1} of ${P.length}</p>`:''}<p>${d}</p>`+(touring?`<button onclick="show(${Math.max(0,i-1)},true)">Previous</button> <button class="go" onclick="${i<P.length-1?`show(${i+1},true)`:'reset()'}">${i<P.length-1?'Next':'Finish'}</button> <button onclick="reset()">Exit</button>`:`<button class="go" onclick="route(${i})">Walk here from Technical Campus</button> <button onclick="reset()">Close</button>`);
+}
+function draw(c){
+ const data={type:'Feature',geometry:{type:'LineString',coordinates:c}};
+ if(line)map.getSource('r').setData(data);
+ else{map.addSource('r',{type:'geojson',data});map.addLayer({id:'r',type:'line',source:'r',paint:{'line-color':'#ffc400','line-width':6}});line=true}
+}
+async function route(i){
+ if(!i){$('info').textContent='Choose a different destination.';return}
+ const a=[P[0][1],P[0][2]],b=[P[i][1],P[i][2]];
+ let c=[a,b],note='Straight-line guide only.';
+ try{const j=await(await fetch(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${a};${b}?overview=full&geometries=geojson`)).json();
+  c=j.routes[0].geometry.coordinates;note=`About ${Math.round(j.routes[0].distance)} m on mapped paths.`}catch(e){}
+ draw(c);map.fitBounds(c.reduce((q,p)=>q.extend(p),new maplibregl.LngLatBounds(c[0],c[0])),{padding:100,pitch:45});
+ $('info').innerHTML=`<p>${note}</p><button onclick="reset()">Clear route</button>`;
+}
+function reset(){step=-1;if(line)draw([]);map.flyTo(home);$('info').textContent='Tap a place to see details.'}
+function list(){const q=$('q').value.toLowerCase();$('list').innerHTML=P.map((p,i)=>p[0].toLowerCase().includes(q)?`<button onclick="show(${i})">${p[0]}</button>`:'').join('')||'No matches.'}
+P.forEach((p,i)=>{const m=new maplibregl.Marker({color:'#ffc400'}).setLngLat([p[1],p[2]]).addTo(map);m.getElement().onclick=e=>{e.stopPropagation();show(i)}});
+map.on('click',e=>$('info').textContent=`Coordinates (longitude, latitude): ${e.lngLat.lng.toFixed(6)}, ${e.lngLat.lat.toFixed(6)}`);
+$('q').oninput=list;$('home').onclick=reset;$('tour').onclick=()=>show(0,true);list();
+</script></body></html>
